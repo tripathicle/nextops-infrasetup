@@ -1,0 +1,43 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+
+packages:
+  - python3
+  - python3-pip
+  - git
+  - curl
+
+write_files:
+  - path: /opt/nextops/deploy-backend.sh
+    content: |
+      #!/bin/bash
+      set -e
+
+      cd /opt
+      if [ ! -d "nextops-ingestion-service" ]; then
+        git clone <YOUR_INGESTION_REPO_URL> nextops-ingestion-service
+      fi
+
+      if [ ! -d "nextops-query-service" ]; then
+        git clone <YOUR_QUERY_REPO_URL> nextops-query-service
+      fi
+
+      cd /opt/nextops-ingestion-service
+      sed -i 's|postgresql://<username>:<password>@<db-host>:<port>/<database-name>|postgresql://postgres:$${POSTGRES_PASSWORD}@10.10.3.4:5432/nextops?sslmode=disable|g' config.py
+      pip3 install -r requirements.txt --break-system-packages
+
+      cd /opt/nextops-query-service
+      sed -i 's|postgresql://<username>:<password>@<db-host>:<port>/<database-name>|postgresql://postgres:$${POSTGRES_PASSWORD}@10.10.3.4:5432/nextops?sslmode=disable|g' config.py
+      pip3 install -r requirements.txt --break-system-packages
+
+      cd /opt/nextops-ingestion-service
+      nohup uvicorn main:app --host 0.0.0.0 --port 8000 > /var/log/ingestion.log 2>&1 &
+
+      cd /opt/nextops-query-service
+      nohup uvicorn main:app --host 0.0.0.0 --port 8001 > /var/log/query.log 2>&1 &
+
+      echo "NextOps Backend Services deployed successfully"
+
+runcmd:
+  - bash /opt/nextops/deploy-backend.sh

@@ -1,0 +1,77 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+
+packages:
+  - nginx
+  - curl
+  - git
+  - gnupg
+  - ca-certificates
+  - lsb-release
+
+write_files:
+  - path: /etc/nginx/sites-available/nextops-dashboard
+    content: |
+      server {
+        listen 80 default_server;
+        server_name _;
+        root /var/www/html;
+        index index.html;
+
+        location / {
+          try_files $$uri $$uri/ /index.html;
+        }
+
+        location /api/ {
+          proxy_pass http://10.10.2.4:8000/;
+          proxy_set_header Host $$host;
+          proxy_set_header X-Real-IP $$remote_addr;
+          proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $$scheme;
+        }
+
+        location /query/ {
+          proxy_pass http://10.10.2.4:8001/;
+          proxy_set_header Host $$host;
+          proxy_set_header X-Real-IP $$remote_addr;
+          proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $$scheme;
+        }
+      }
+
+  - path: /opt/nextops/deploy-frontend.sh
+    content: |
+      #!/bin/bash
+      set -e
+
+      curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+      apt-get install -y nodejs
+
+      cd /opt
+      if [ ! -d "nextops-dashboard" ]; then
+        git clone <YOUR_REPO_URL> nextops-dashboard
+      fi
+      cd nextops-dashboard
+
+      cat > .env << 'EOF'
+      VITE_API_BASE_URL=http://10.10.2.4:8000
+      VITE_COPILOT_API_BASE_URL=http://10.10.2.4:8001
+      EOF
+
+      npm install
+      npm run build
+
+      rm -rf /var/www/html/*
+      cp -r dist/* /var/www/html/
+
+      rm -f /etc/nginx/sites-enabled/default
+      ln -sf /etc/nginx/sites-available/nextops-dashboard /etc/nginx/sites-enabled/
+      nginx -t
+      systemctl enable nginx
+      systemctl restart nginx
+
+      echo "NextOps Frontend Dashboard deployed successfully"
+
+runcmd:
+  - bash /opt/nextops/deploy-frontend.sh
