@@ -73,160 +73,155 @@ The NextOps Industrial platform is deployed as an **IaaS-first Hub-and-Spoke Lan
 ## 2. Mermaid Architecture Diagram
 
 ```mermaid
+%%{init: {
+  'theme': 'base',
+  'themeVariables': {
+    'fontFamily': 'Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif',
+    'fontSize': '13px',
+    'primaryColor': '#FFFFFF',
+    'lineColor': '#334155',
+    'edgeLabelBackground': '#FFFFFF'
+  },
+  'flowchart': {
+    'curve': 'monotoneY',
+    'nodeSpacing': 42,
+    'rankSpacing': 62,
+    'padding': 20
+  }
+}}%%
+
 flowchart TB
     %% ============================================================
-    %% EXTERNAL / EDGE
+    %% 1. EXTERNAL EDGE & OPERATIONS PERIMETER
     %% ============================================================
-    subgraph EXT ["EXTERNAL / EDGE"]
-        direction TB
-        User((User / Browser)):::user
-        DNS[Public DNS / your-app.example.com]:::dns
-        AGW[Application Gateway WAF_v2<br/>Public IP: Static Standard<br/>HTTPS 443 + OWASP 3.2<br/>Zones: 1,2,3]:::agw
-        BASTION_PUB[Azure Bastion<br/>Public IP<br/>HTTPS 443]:::bastion
+    subgraph EXT ["🌐 EXTERNAL EDGE & OPERATIONS PERIMETER"]
+        direction LR
+        User(["👤 End Users / Clients"]):::slate_actor
+        DNS["🌍 Public DNS & Edge<br/><b>your-app.example.com</b>"]:::cyan_edge
+        AGW_PUB["🛡️ WAF Public IP<br/>Static Standard · Zones 1,2,3<br/>HTTPS 443 · OWASP 3.2"]:::coral_sec
+        BASTION_PUB["🔐 Bastion Public IP<br/>Static Standard · HTTPS 443"]:::coral_sec
+        Admin(["🛠️ Platform SRE / Admin"]):::slate_actor
     end
 
     %% ============================================================
-    %% HUB VNET (10.0.0.0/16) — SWEDEN CENTRAL
+    %% 2. HUB VNET (10.0.0.0/16) — CONNECTIVITY & SECURITY
     %% ============================================================
-    subgraph HUB ["HUB VNET (10.0.0.0/16) — Shared Platform (swedencentral)"]
+    subgraph HUB ["🏢 HUB VNET (10.0.0.0/16) — Connectivity & Shared Security · swedencentral"]
         direction TB
-        subgraph HUB_SUBNETS ["Hub Subnets"]
+
+        subgraph HUB_INGRESS ["Perimeter Ingress & Jump Plane"]
             direction LR
-            AGW_SUB[snet-hub-agw<br/>10.0.3.0/24]:::subnet_hub
-            FW_SUB[AzureFirewallSubnet<br/>10.0.1.0/24]:::subnet_hub
-            BASTION_SUB[AzureBastionSubnet<br/>10.0.2.0/24]:::subnet_hub
+            AGW_SUB["📦 <b>snet-hub-agw</b> (10.0.3.0/24)<br/>🛡️ App Gateway WAF_v2<br/>TLS Termination · Path Routing · NSG"]:::azure_hub
+            BASTION_SUB["📦 <b>AzureBastionSubnet</b> (10.0.2.0/24)<br/>🔐 Azure Bastion Standard<br/>Zones 1,2,3 · Zero Public SSH"]:::azure_hub
         end
-        AGW_HUB[Application Gateway WAF_v2<br/>TLS Termination<br/>Path Routing]:::agw
-        FW_HUB[Azure Firewall<br/>Standard SKU<br/>Forced Tunnel Egress]:::firewall
-        BASTION[Azure Bastion<br/>Standard SKU<br/>Zones 1,2,3<br/>No Public SSH]:::bastion
-        PDNS[Private DNS Zones<br/>privatelink.vaultcore.azure.net<br/>privatelink.blob.core.windows.net]:::dns
-    end
 
-    %% ============================================================
-    %% SPOKE VNET (10.10.0.0/16) — SWEDEN CENTRAL
-    %% ============================================================
-    subgraph SPOKE ["SPOKE VNET (10.10.0.0/16) — Application Workload (swedencentral)"]
-        direction TB
-        subgraph SPOKE_SUBNETS ["Spoke Subnets"]
+        subgraph HUB_CORE ["Central Inspection & Resolution Plane"]
             direction LR
-            FE_SUB[snet-frontend<br/>10.10.1.0/24]:::subnet_spoke
-            BE_SUB[snet-backend<br/>10.10.2.0/24]:::subnet_spoke
-            DB_SUB[snet-database<br/>10.10.3.0/24]:::subnet_spoke
-            MQ_SUB[snet-messaging<br/>10.10.4.0/24]:::subnet_spoke
-            PE_SUB[snet-private-endpoint<br/>10.10.5.0/24]:::subnet_spoke
+            FW_SUB["📦 <b>AzureFirewallSubnet</b> (10.0.1.0/24)<br/>🔥 Azure Firewall Standard<br/>East-West & Forced-Tunnel Egress"]:::crimson_fw
+            PDNS["📜 <b>Centralized Private DNS Zones</b><br/>privatelink.vaultcore.azure.net<br/>privatelink.blob.core.windows.net<br/>privatelink.postgres.database.azure.com<br/>privatelink.servicebus.windows.net"]:::cyan_edge
         end
-        FE_VM[Frontend VM<br/>Ubuntu LTS + Nginx<br/>React Build<br/>TCP 80<br/>Private IP]:::vm
-        BE_VM[Backend VM<br/>Ubuntu LTS + FastAPI<br/>Ingestion 8000 / Query 8001<br/>Private IP]:::vm
-        PG_VM[PostgreSQL VM<br/>Ubuntu LTS<br/>TCP 5432<br/>Managed Disk]:::vm_db
-        MQ_VM[RabbitMQ VM<br/>Ubuntu LTS<br/>TCP 5672 / 15672<br/>Managed Disk]:::vm_mq
-        PE[Private Endpoints<br/>Key Vault + Storage<br/>Private DNS Resolution]:::pe
     end
 
     %% ============================================================
-    %% PLATFORM GOVERNANCE & SECURITY
+    %% 3. SPOKE VNET (10.10.0.0/16) — ZERO-TRUST 3-TIER WORKLOAD
     %% ============================================================
-    subgraph GOV ["PLATFORM GOVERNANCE & SECURITY"]
+    subgraph SPOKE ["⚙️ SPOKE VNET (10.10.0.0/16) — Zero-Trust Workload (Peered · BGP Disabled)"]
         direction TB
-        KV[Azure Key Vault<br/>RBAC + Purge Protection<br/>Private Network Access]:::kv
-        MI[Managed Identity<br/>VM → Key Vault / Storage]:::mi
-        LA[Log Analytics Workspace<br/>30-Day Retention]:::mon
-        AI[Application Insights<br/>90-Day Retention]:::mon
-        RSV[Recovery Services Vault<br/>GRS Replication<br/>RPO 24h / RTO 4h]:::backup
+
+        subgraph TIER_1 ["Tier 1 · Presentation (NSG + UDR)"]
+            FE_SUB["📦 <b>snet-frontend</b> (10.10.1.0/24)<br/>🖥️ Frontend Tier · Ubuntu + Nginx (React)<br/>Private IP Only · TCP 80"]:::indigo_app
+        end
+
+        subgraph TIER_2 ["Tier 2 · Application Logic (NSG + UDR)"]
+            BE_SUB["📦 <b>snet-backend</b> (10.10.2.0/24)<br/>🖥️ Backend Tier · Ubuntu + FastAPI<br/>Ingestion :8000 · Query :8001"]:::indigo_app
+        end
+
+        subgraph TIER_3 ["Tier 3 · Private Link Data & Messaging Plane (Zero Public Access)"]
+            direction LR
+            PE_SUB{{"📦 <b>snet-private-endpoint</b> (10.10.5.0/24)<br/>🔗 Private Endpoint NICs<br/>Private DNS Linked"}}:::plum_pe
+            DB_PAAS[("🗄️ <b>PostgreSQL Flexible</b><br/>Zone-Redundant HA<br/>TLS 1.2+ · TCP 5432")]:::teal_data
+            MQ_PAAS[("📨 <b>Azure Service Bus</b><br/>Premium Tier · AMQP 5671<br/>Async Event Queue")]:::teal_data
+            ST_PAAS[("💾 <b>Storage & Key Vault</b><br/>RBAC + CMK Encryption<br/>Purge Protection")]:::teal_data
+        end
+
+        UDR["🚦 <b>Spoke Route Table (UDR)</b><br/>0.0.0.0/0 & Cross-Tier → Azure Firewall"]:::gold_udr
     end
 
     %% ============================================================
-    %% EDGE FLOWS
+    %% 4. PLATFORM GOVERNANCE, OBSERVABILITY & BCDR
     %% ============================================================
-    User -->|HTTPS 443| DNS
-    DNS -->|Resolve| AGW_HUB
-    BASTION_PUB -.->|Admin| BASTION
+    subgraph GOV ["🛡️ GOVERNANCE, OBSERVABILITY & BUSINESS CONTINUITY"]
+        direction LR
+        MI["🪪 <b>Managed Identity</b><br/>Passwordless Entra Auth<br/>Zero Secrets in Code"]:::royal_gov
+        OBS["📊 <b>Azure Monitor & App Insights</b><br/>Log Analytics (30d) · APM (90d)<br/>Diagnostic Telemetry"]:::royal_gov
+        RSV["💾 <b>Recovery Services Vault</b><br/>GRS Cross-Region Backup<br/>RPO 24h · RTO 4h"]:::royal_gov
+    end
+
+    Internet[("🌐 External Internet / Approved SaaS APIs")]:::dark_ext
 
     %% ============================================================
-    %% HUB INTERNAL
+    %% CLEAN NUMBERED ARCHITECTURE FLOWS
     %% ============================================================
-    AGW_HUB -->|HTTP 80| AGW_SUB
-    AGW_SUB -->|HTTP 80 / 443| FE_SUB
-    FW_SUB -->|TCP 443| FW_HUB
-    BASTION_SUB -->|HTTPS 443| BASTION
+
+    %% North-South Ingress
+    User -->|"1. HTTPS 443"| DNS
+    DNS -->|"2. Resolves"| AGW_PUB
+    AGW_PUB -->|"3. OWASP 3.2"| AGW_SUB
+    AGW_SUB -->|"4. Inspected Ingress :80"| FE_SUB
+
+    %% East-West Tier-to-Tier
+    FE_SUB -->|"5. REST API :8000/:8001"| BE_SUB
+    BE_SUB -->|"6. Private Link :443/:5432/:5671"| PE_SUB
+
+    %% Private Link Resolution & PaaS Connectivity
+    PE_SUB -.->|"DNS A-Record Lookup"| PDNS
+    PE_SUB --> DB_PAAS
+    PE_SUB --> MQ_PAAS
+    PE_SUB --> ST_PAAS
+
+    %% Admin Zero-Trust Access
+    Admin -->|"HTTPS 443"| BASTION_PUB
+    BASTION_PUB --> BASTION_SUB
+    BASTION_SUB -.->|"SSH 22 (Private IP)"| FE_SUB
+    BASTION_SUB -.->|"SSH 22 (Private IP)"| BE_SUB
+
+    %% Forced-Tunnel Egress
+    FE_SUB & BE_SUB -->|"7. Egress 0.0.0.0/0"| UDR
+    UDR -->|"VirtualAppliance"| FW_SUB
+    FW_SUB -->|"8. Filtered Egress"| Internet
+
+    %% Governance, Identity & Resiliency
+    BE_SUB -.->|"RBAC Token"| MI
+    FE_SUB & BE_SUB -.->|"Logs & Traces"| OBS
+    FE_SUB & BE_SUB & DB_PAAS -.->|"Automated Policy"| RSV
 
     %% ============================================================
-    %% HUB → SPOKE PEERING
+    %% NEW STUDIO-GRADE COLOR SYSTEM (HIGH CONTRAST)
     %% ============================================================
-    HUB_SUBNETS -.->|Bidirectional Peering| SPOKE_SUBNETS
+    classDef slate_actor fill:#1E293B,stroke:#0F172A,stroke-width:2px,color:#F8FAFC
+    classDef cyan_edge fill:#CFFAFE,stroke:#0891B2,stroke-width:2px,color:#083344
+    classDef coral_sec fill:#FFE4E6,stroke:#E11D48,stroke-width:2px,color:#4C0519
+    classDef azure_hub fill:#DBEAFE,stroke:#1D4ED8,stroke-width:2px,color:#172554
+    classDef crimson_fw fill:#991B1B,stroke:#450A0A,stroke-width:2.5px,color:#FEF2F2
+    classDef indigo_app fill:#E0E7FF,stroke:#4338CA,stroke-width:2px,color:#1E1B4B
+    classDef plum_pe fill:#FAE8FF,stroke:#A21CAF,stroke-width:2px,color:#4A044E
+    classDef teal_data fill:#CCFBF1,stroke:#0F766E,stroke-width:2px,color:#042F2E
+    classDef gold_udr fill:#FEF9C3,stroke:#CA8A04,stroke-width:2px,color:#422006
+    classDef royal_gov fill:#EDE9FE,stroke:#6D28D9,stroke-width:2px,color:#2E1065
+    classDef dark_ext fill:#334155,stroke:#0F172A,stroke-width:2px,color:#F8FAFC
 
-    %% ============================================================
-    %% SPOKE APPLICATION FLOW — NEXT OPS INDUSTRIAL
-    %% ============================================================
-    FE_SUB -->|TCP 80| FE_VM
-    FE_VM -->|HTTP 8000 / 8001| BE_SUB
-    BE_VM -->|TCP 5432| DB_SUB
-    BE_VM -->|TCP 5672 / 15672| MQ_SUB
-    BE_VM -->|HTTPS 443| PE_SUB
+    %% Subgraph Container Styling (Crisp Glassmorphic Tints)
+    style EXT fill:#F8FAFC,stroke:#64748B,stroke-width:2px,stroke-dasharray: 6 4,color:#0F172A
+    style HUB fill:#EFF6FF,stroke:#1D4ED8,stroke-width:2.5px,color:#172554
+    style HUB_INGRESS fill:#DBEAFE,stroke:#3B82F6,stroke-width:1.5px,color:#1E3A8A
+    style HUB_CORE fill:#DBEAFE,stroke:#3B82F6,stroke-width:1.5px,color:#1E3A8A
+    style SPOKE fill:#F5F3FF,stroke:#6D28D9,stroke-width:2.5px,color:#2E1065
+    style TIER_1 fill:#EDE9FE,stroke:#8B5CF6,stroke-width:1.5px,color:#2E1065
+    style TIER_2 fill:#EDE9FE,stroke:#8B5CF6,stroke-width:1.5px,color:#2E1065
+    style TIER_3 fill:#F0FDFA,stroke:#0D9488,stroke-width:1.5px,color:#042F2E
+    style GOV fill:#F1F5F9,stroke:#334155,stroke-width:2px,color:#0F172A
 
-    %% ============================================================
-    %% DATA & STORAGE
-    %% ============================================================
-    DB_SUB --> PG_VM
-    MQ_SUB --> MQ_VM
-    PE_SUB --> PE
-    PE -.->|Private DNS| PDNS
 
-    %% ============================================================
-    %% SECURITY & MANAGEMENT
-    %% ============================================================
-    FE_VM -.->|Managed Identity| KV
-    BE_VM -.->|Managed Identity| KV
-    FE_VM -.->|Logs & Metrics| LA
-    BE_VM -.->|Logs & Metrics| LA
-    FE_VM -.->|App Metrics| AI
-    BE_VM -.->|App Metrics| AI
-    FE_VM -.->|Backup| RSV
-    BE_VM -.->|Backup| RSV
-    PG_VM -.->|Backup| RSV
-    MQ_VM -.->|Backup| RSV
-
-    %% ============================================================
-    %% ADMIN FLOW (BASTION ONLY)
-    %% ============================================================
-    Admin((Administrator)):::admin
-    Admin -->|HTTPS 443| BASTION
-    BASTION -->|SSH 22 (Private IP)| FE_VM
-    BASTION -->|SSH 22 (Private IP)| BE_VM
-    BASTION -->|SSH 22 (Private IP)| PG_VM
-    BASTION -->|SSH 22 (Private IP)| MQ_VM
-
-    %% ============================================================
-    %% EGRESS (FORCED TUNNEL)
-    %% ============================================================
-    FE_VM -.->|0.0.0.0/0| UDR[UDR: 0.0.0.0/0 → Firewall]:::udr
-    BE_VM -.->|0.0.0.0/0| UDR
-    PG_VM -.->|0.0.0.0/0| UDR
-    MQ_VM -.->|0.0.0.0/0| UDR
-    UDR -->|VirtualAppliance| FW_HUB
-    FW_HUB -->|Egress| Internet[(Internet / Azure Services)]:::internet
-
-    %% ============================================================
-    %% STYLING
-    %% ============================================================
-    classDef user fill:#e1f5fe,stroke:#01579b,stroke-width:2px
-    classDef dns fill:#fff3e0,stroke:#e65100,stroke-width:2px
-    classDef agw fill:#ffebee,stroke:#b71c1c,stroke-width:2px
-    classDef bastion fill:#e0f7fa,stroke:#006064,stroke-width:2px
-    classDef subnet_hub fill:#e8f5e9,stroke:#1b5e20,stroke-width:2px
-    classDef subnet_spoke fill:#fff8e1,stroke:#f57f17,stroke-width:2px
-    classDef firewall fill:#ffebee,stroke:#b71c1c,stroke-width:2px
-    classDef dns fill:#f3e5f5,stroke:#4a148c,stroke-width:2px
-    classDef vm fill:#fff8e1,stroke:#f57f17,stroke-width:2px
-    classDef vm_db fill:#e8f5e9,stroke:#1b5e20,stroke-width:2px
-    classDef vm_mq fill:#e8f5e9,stroke:#1b5e20,stroke-width:2px
-    classDef pe fill:#fce4ec,stroke:#880e4f,stroke-width:2px
-    classDef kv fill:#f3e5f5,stroke:#4a148c,stroke-width:2px
-    classDef mi fill:#e8f5e9,stroke:#1b5e20,stroke-width:2px
-    classDef mon fill:#e1f5fe,stroke:#01579b,stroke-width:2px
-    classDef backup fill:#f1f8e9,stroke:#33691e,stroke-width:2px
-    classDef udr fill:#ffebee,stroke:#b71c1c,stroke-width:2px
-    classDef internet fill:#fff3e0,stroke:#e65100,stroke-width:2px
-    classDef admin fill:#f1f8e9,stroke:#33691e,stroke-width:2px
 ```
 
 ---
