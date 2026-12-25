@@ -13,7 +13,7 @@ Enterprise-grade Azure infrastructure for deploying the **NextOps Industrial** p
 **OS:** Ubuntu Linux LTS  
 **Terraform:** `>= 1.17.0, < 2.0.0`  
 **AzureRM Provider:** `~> 5.16.0` (locked in `.terraform.lock.hcl`)  
-**Credentials:** Centralized under `scripts/credentials.auto.tfvars` (runtime via `scripts/set-credentials.ps1`)
+**Credentials:** Generated locally at `env/dev/credentials.auto.tfvars` by `scripts/set_credentials.py`
 
 ---
 
@@ -233,7 +233,7 @@ flowchart TB
 
 ## 3. Network Security Groups (NSG) — Application Ports
 
-All NSG rules are defined in `env/dev/terraform.tfvars` and `env/dev/main.tf`.
+NSG rules are configured in `env/dev/main.tf`; their inputs are declared in `env/dev/variables.tf`.
 
 | Subnet | Rule | Port | Protocol | Source | Destination | Priority | Action | Purpose |
 |--------|------|------|----------|--------|-------------|----------|--------|---------|
@@ -324,21 +324,20 @@ Installs at runtime:
 
 ## 5. Centralized Credentials
 
-Credentials are **never hardcoded** in `terraform.tfvars`. They are managed centrally under `scripts/`.
+Credentials are never committed. The helper generates a gitignored Terraform variable file under `env/dev/`.
 
 ### 5.1 Credential Files
 
 | File | Purpose | Gitignored? |
 |------|---------|-------------|
-| `scripts/credentials.auto.tfvars.example` | Template with placeholder values | No (committed) |
-| `scripts/credentials.auto.tfvars` | Real credentials — generated at runtime | **Yes** |
-| `env/dev/credentials.auto.tfvars` | Mirror — auto-loaded by Terraform | **Yes** |
+| `scripts/set_credentials.py` | Credential-generation helper | No |
+| `env/dev/credentials.auto.tfvars` | Generated credentials — auto-loaded by Terraform | **Yes** |
 
 ### 5.2 Generate Credentials at Runtime
 
 ```powershell
 # From the repository root
-.\scripts\set-credentials.ps1 -AdminUsername "azureuser" -Force
+python .\scripts\set_credentials.py --username "azureuser"
 ```
 
 This prompts for:
@@ -346,7 +345,7 @@ This prompts for:
 2. **PostgreSQL admin password** (optional)
 3. **RabbitMQ admin password** (optional)
 
-Then writes `scripts/credentials.auto.tfvars` and mirrors it to `env/dev/credentials.auto.tfvars` so Terraform auto-loads it.
+The helper writes `env/dev/credentials.auto.tfvars`, which Terraform auto-loads when run from `env/dev`. Add the `ADMIN_SSH_PUBLIC_KEY` repository secret for GitHub Actions; the workflow maps it to Terraform's `TF_VAR_admin_ssh_public_key` input. Use `--force` only when intentionally replacing an existing local credentials file.
 
 ### 5.3 Example Credential File
 
@@ -379,7 +378,7 @@ rabbitmq_admin_password   = "StrongRabbitMQPassword123!"
 
 ```powershell
 # From repository root
-.\scripts\set-credentials.ps1 -AdminUsername "azureuser" -Force
+python .\scripts\set_credentials.py --username "azureuser"
 ```
 
 Enter your SSH public key when prompted. Optional: PostgreSQL and RabbitMQ passwords.
@@ -418,7 +417,7 @@ terraform fmt -recursive -check
 ### Step 5: Plan (Read-Only — No Resources Created)
 
 ```bash
-terraform plan -var-file=terraform.tfvars -out=tfplan
+terraform plan -out=tfplan
 ```
 
 Review the plan output carefully. **No Azure resources are created during plan.**
@@ -636,8 +635,7 @@ azure-monolithic-infrastructure/
 │   ├── backup/                     # Recovery Services Vault (GRS)
 │   └── vmss/                       # VM Scale Sets (optional, stateless tiers)
 ├── scripts/
-│   ├── set-credentials.ps1         # Runtime credential generator
-│   └── credentials.auto.tfvars.example  # Credential template
+│   └── set_credentials.py          # Generates local env/dev credentials
 ├── .github/workflows/              # OIDC CI/CD pipeline (13 stages)
 ├── .tflint.hcl                     # TFLint configuration
 ├── .checkov.yml                    # Checkov security scanning
@@ -648,7 +646,7 @@ azure-monolithic-infrastructure/
 
 ### Opt-in IaaS Capability Modules (AzureRM 5.16.0)
 
-The following modules are wired into `env/dev` with empty/disabled defaults so existing plans are preserved. Enable them explicitly through the matching variables in `env/dev/variables.tf` / `terraform.tfvars` only when required.
+The following modules are wired into `env/dev` with empty/disabled defaults so existing plans are preserved. Enable them by supplying matching values through a local, gitignored `terraform.tfvars` or `*.auto.tfvars` file only when required.
 
 | Variables | Modules | Notes |
 |-----------|---------|-------|
@@ -762,7 +760,7 @@ terraform fmt -recursive -check
 ### Step 4: Plan (Read-Only — No Resources Created)
 
 ```bash
-terraform plan -var-file=terraform.tfvars -out=tfplan
+terraform plan -out=tfplan
 ```
 
 ### Step 5: Apply (Requires Explicit Approval)
@@ -786,7 +784,7 @@ terraform output -json
 | Architecture Design | ✅ Complete | Hub-and-Spoke, WAF alignment |
 | NSG Rules (Application Ports) | ✅ Complete | 80, 8000, 8001, 5432, 5672, 22 (Bastion) |
 | Cloud-Init Templates | ✅ Complete | Frontend, Backend, PostgreSQL, RabbitMQ |
-| Centralized Credentials | ✅ Complete | `scripts/set-credentials.ps1` + `credentials.auto.tfvars` |
+| Centralized Credentials | ✅ Complete | `scripts/set_credentials.py` + `env/dev/credentials.auto.tfvars` |
 | Terraform Version | ✅ Complete | `>= 1.17.0, < 2.0.0`, `azurerm ~> 5.16.0` |
 | Location | ✅ Complete | `swedencentral` (Sweden Central) |
 | `terraform validate` | ✅ Pass | Zero errors, zero warnings |
@@ -800,11 +798,11 @@ terraform output -json
 | Limitation | Status | Resolution |
 |------------|--------|------------|
 | Cloud-init repository URLs | Placeholder | Replace `<YOUR_REPO_URL>` in templates before apply |
-| PostgreSQL credentials | Placeholder | Set via `scripts/set-credentials.ps1` |
+| PostgreSQL credentials | Placeholder | Set via `scripts/set_credentials.py` |
 | Cloud-init templates not yet tested on apply | Not tested | Will execute on first `terraform apply` |
 | Front Door integration | Commented out | Uncomment when AGW blocks are populated |
 | Azure Firewall rule collections | Empty | Add rules when security policies are defined |
-| Staging / Prod environments | Not created | Copy `env/dev`, adjust `terraform.tfvars` |
+| Staging / Prod environments | Not created | Copy `env/dev` and supply environment-specific ignored Terraform variables |
 | Cost estimates | Not populated | Run `infracost breakdown` for real estimates |
 
 ---
