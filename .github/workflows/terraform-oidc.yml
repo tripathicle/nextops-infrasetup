@@ -19,6 +19,7 @@
 # Authentication: Azure OIDC (Workload Identity Federation)
 # Secrets required:
 #   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+#   ADMIN_SSH_PUBLIC_KEY
 #   (Configured via Azure AD App Registration + Federated Identity Credentials)
 # ============================================================
 
@@ -46,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: ${{ env.WORKING_DIRECTORY }}
+        working-directory: env/dev
 
     # Stage 1: Terraform fmt
     # Stage 2: Terraform init
@@ -160,8 +161,10 @@ jobs:
       # ------------------------------------------------------
       - name: Terraform plan
         id: plan
+        env:
+          TF_VAR_admin_ssh_public_key: ${{ secrets.ADMIN_SSH_PUBLIC_KEY }}
         run: |
-          terraform plan -var-file=terraform.tfvars -out=tfplan
+          terraform plan -out=tfplan
 
       # ------------------------------------------------------
       # Stage 10: Infracost
